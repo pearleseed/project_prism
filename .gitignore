@@ -43,8 +43,6 @@ Thumbs.db
 *.swp
 *.swo
 *~
-AGENTS.md
-CLAUDE.md
 
 # ── Testing / coverage ──────────────────────────────────────────────────────
 .pytest_cache/
