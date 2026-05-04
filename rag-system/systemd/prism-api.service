@@ -1,0 +1,45 @@
+[Unit]
+Description=RAG System API Server
+Documentation=https://github.com/yourorg/rag-system
+After=network.target postgresql.service redis.service qdrant.service
+Requires=postgresql.service redis.service
+Wants=qdrant.service
+
+[Service]
+Type=simple
+User=%i
+Group=%i
+WorkingDirectory=/opt/prism
+
+# Load .env file for environment variables
+EnvironmentFile=/opt/prism/.env
+
+# Activate venv by overriding PATH
+Environment="PATH=/opt/prism/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment="PYTHONPATH=/opt/prism"
+Environment="SENTENCE_TRANSFORMERS_HOME=/opt/prism/models"
+
+ExecStart=/opt/prism/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 \
+    --port 8000 \
+    --workers 4 \
+    --loop uvloop \
+    --http httptools \
+    --no-access-log
+
+# Restart policy — auto-restart on non-zero exit
+Restart=on-failure
+RestartSec=5s
+StartLimitInterval=60s
+StartLimitBurst=3
+
+# Resource limits
+LimitNOFILE=65536
+
+# Logging — journald captures stdout/stderr
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=prism-api
+
+[Install]
+WantedBy=multi-user.target

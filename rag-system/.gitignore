@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Environment files — NEVER commit secrets
+.env
+!.env.example
+
+# ── Bare-metal deployment directories (Phase 6) ────────────────────────────
+# Runtime data — managed by services, not source-controlled
+data/
+logs/
+run/
+
+# Pre-downloaded ML models (large files — run scripts/download_models.py)
+models/
+
+# ── IDE / OS ────────────────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ── Testing / coverage ──────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# ── Alembic ─────────────────────────────────────────────────────────────────
+# Keep migrations, ignore generated artifacts
+*.pyc
+
+# ── Nginx TLS certs (managed by certbot externally) ─────────────────────────
+nginx/ssl/*.pem
+nginx/ssl/*.crt
+nginx/ssl/*.key

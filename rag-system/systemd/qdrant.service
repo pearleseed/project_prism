@@ -1,0 +1,26 @@
+[Unit]
+Description=Qdrant Vector Database
+Documentation=https://qdrant.tech/documentation/
+After=network.target
+
+[Service]
+Type=simple
+User=%i
+Group=%i
+WorkingDirectory=/opt/prism
+
+ExecStart=/usr/local/bin/qdrant --config-path /opt/prism/config/qdrant.yaml
+
+Restart=on-failure
+RestartSec=3s
+StartLimitInterval=60s
+StartLimitBurst=5
+
+LimitNOFILE=65536
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=qdrant
+
+[Install]
+WantedBy=multi-user.target

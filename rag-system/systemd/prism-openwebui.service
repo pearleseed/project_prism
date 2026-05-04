@@ -1,0 +1,30 @@
+[Unit]
+Description=Open WebUI for RAG System
+Documentation=https://docs.openwebui.com
+After=network.target prism-api.service
+Requires=prism-api.service
+
+[Service]
+Type=simple
+User=%i
+Group=%i
+WorkingDirectory=/opt/prism
+
+# Point OpenWebUI at the local API
+Environment="OPENAI_API_BASE_URL=http://127.0.0.1:8000/v1"
+EnvironmentFile=/opt/prism/.env
+
+# OpenWebUI installed via pip into the same venv
+ExecStart=/opt/prism/.venv/bin/open-webui serve --host 127.0.0.1 --port 3000
+
+Restart=on-failure
+RestartSec=5s
+StartLimitInterval=60s
+StartLimitBurst=3
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=prism-openwebui
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1.7
+# ============================================================
+# Ingestion Worker (P2 — Kafka consumer)
+# ============================================================
+# This Dockerfile builds the background ingestion worker that
+# consumes document events from Kafka and runs the ingestion pipeline.
+# Phase 4 will add the full Kafka consumer implementation.
+FROM python:3.11-slim AS builder
+
+WORKDIR /build
+RUN pip install --no-cache-dir uv==0.4.29
+
+COPY pyproject.toml .
+RUN uv venv /opt/venv && \
+    . /opt/venv/bin/activate && \
+    uv pip install --no-cache-dir -e ".[worker]"
+
+FROM python:3.11-slim AS runtime
+
+RUN groupadd --gid 1000 app && \
+    useradd --uid 1000 --gid app --shell /bin/bash --create-home app
+
+WORKDIR /app
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY app/ app/
+
+USER app
+
+# Phase 4: CMD will be the Kafka consumer entrypoint
+CMD ["python", "-m", "app.worker.main"]

@@ -1,0 +1,198 @@
+version: "3.9"
+
+services:
+  rag-api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+      target: production
+    image: rag-system-api:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WORKERS: "4"
+      POSTGRES__DSN: "postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+      QDRANT__HOST: "qdrant"
+      REDIS__URL: "redis://redis:6379/0"
+      GRAPH__NEO4J_URL: "bolt://neo4j:7687"
+      GRAPH__NEO4J_USERNAME: "${NEO4J_USER:-neo4j}"
+      GRAPH__NEO4J_PASSWORD: "${NEO4J_PASSWORD:-changeme-in-production}"
+      OPENWEBUI__SERVICE_KEY: "${RAG_SERVICE_KEY}"
+      OPENWEBUI__DEFAULT_TENANT_ID: "${RAG_DEFAULT_TENANT:-default}"
+    ports:
+      - "${RAG_API_HOST_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/api/v1/health', timeout=8).raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - rag-network
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "2"
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    volumes:
+      - qdrant-storage:/qdrant/storage
+    ports:
+      - "${QDRANT_HOST_PORT:-6333}:6333"
+      - "${QDRANT_GRPC_HOST_PORT:-6334}:6334"
+    environment:
+      QDRANT__SERVICE__GRPC_PORT: "6334"
+      QDRANT__SERVICE__HTTP_PORT: "6333"
+      QDRANT__STORAGE__ON_DISK_PAYLOAD: "true"
+      QDRANT__LOG_LEVEL: "WARN"
+    healthcheck:
+      test: ["CMD-SHELL", "ps aux | grep qdrant || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - rag-network
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-raguser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-ragdb}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-raguser} -d ${POSTGRES_DB:-ragdb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - rag-network
+    command: >
+      postgres
+      -c max_connections=200
+      -c shared_buffers=256MB
+      -c effective_cache_size=1GB
+      -c wal_buffers=16MB
+      -c checkpoint_completion_target=0.9
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: >
+      redis-server
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --save ""
+      --appendonly no
+    volumes:
+      - redis-data:/data
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - rag-network
+
+  neo4j:
+    image: neo4j:5-community
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: "${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-changeme-in-production}"
+      NEO4J_dbms_memory_pagecache_size: "512M"
+      NEO4J_server_memory_heap_initial__size: "512M"
+      NEO4J_server_memory_heap_max__size: "1G"
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    ports:
+      - "${NEO4J_HTTP_HOST_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_HOST_PORT:-7687}:7687"
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u ${NEO4J_USER:-neo4j} -p ${NEO4J_PASSWORD:-changeme-in-production} 'RETURN 1'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks:
+      - rag-network
+
+  openwebui:
+    image: ghcr.io/open-webui/open-webui:main
+    restart: unless-stopped
+    ports:
+      - "${OPENWEBUI_HOST_PORT:-3000}:8080"
+    environment:
+      WEBUI_SECRET_KEY: "${OPENWEBUI_SECRET_KEY}"
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URL: "${OPENAI_API_BASE_URL:-http://rag-api:8000/v1}"
+      OPENAI_API_KEY: "${RAG_SERVICE_KEY}"
+      ENABLE_OLLAMA_API: "false"
+    volumes:
+      - openwebui-data:/app/backend/data
+    depends_on:
+      rag-api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - rag-network
+
+  pipelines:
+    image: ghcr.io/open-webui/pipelines:main
+    restart: unless-stopped
+    environment:
+      PIPELINES_API_KEY: "${PIPELINES_API_KEY}"
+      RAG_BASE_URL: "http://rag-api:8000"
+      RAG_API_KEY: "${RAG_SERVICE_KEY}"
+      RAG_DEFAULT_TENANT: "${RAG_DEFAULT_TENANT:-default}"
+    volumes:
+      - ./openwebui/pipelines:/app/pipelines:ro
+    depends_on:
+      rag-api:
+        condition: service_healthy
+    networks:
+      - rag-network
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "${NGINX_HOST_PORT:-80}:80"
+      - "${NGINX_SSL_HOST_PORT:-443}:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - openwebui
+      - rag-api
+    networks:
+      - rag-network
+
+networks:
+  rag-network:
+    driver: bridge
+
+volumes:
+  qdrant-storage:
+  postgres-data:
+  redis-data:
+  neo4j-data:
+  neo4j-logs:
+  openwebui-data:
